@@ -1,0 +1,12 @@
+.build/
+.swiftpm/
+dist/
+.DS_Store
+__pycache__/
+*.pyc
+
+# Keep private agreements and approval records out of version control.
+tenon-cla.json
+*.signed.pdf
+*-signed.pdf
+private-agreements/

@@ -1,0 +1,16 @@
+Tenon
+Copyright (C) 2026 shy3130 and Tenon contributors
+联系邮箱  shy3130@qq.com
+
+SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Tenon-Commercial
+
+除有单独声明的文件外，Tenon 的项目代码、构建脚本、测试、文档和原创图标
+可按 GNU 通用公共许可证第 3 版（仅此版本）使用、修改和分发。许可证全文
+见 LICENSE。在适用法律允许范围内，本软件不附带担保，包括适销性及特定用途
+适用性的默示担保。
+
+如需不按 GPL 条款分发，请先另行签订书面商业许可，具体条款见 COMMERCIAL.md。
+两种许可可任选符合条件的一种。已按 GPL 取得的权利不受商业条款限制。
+
+许可证及协议文本各自适用其原有声明。第三方材料、系统框架、系统符号和商标
+的权利归各自权利人，本文不就这些内容授予额外许可。

@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Tenon-Commercial
+import SwiftUI
+import AnchorCore
+
+struct Panel: View {
+    @ObservedObject var model: Model
+    let openSettings: (SettingsPage) -> Void
+
+    // Load this build's artwork directly, even if macOS still caches an older install.
+    static let icon: NSImage = {
+        if let filename = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+           let url = Bundle.main.url(forResource: filename, withExtension: nil),
+           let image = NSImage(contentsOf: url) { return image }
+        return NSApp.applicationIconImage
+    }()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 7) {
+                Image(nsImage: Self.icon).resizable().interpolation(.high)
+                    .frame(width: 30, height: 30).accessibilityHidden(true)
+                Text("Tenon").font(.system(size: 16, weight: .semibold))
+                Spacer()
+                if model.panelPrompt == nil {
+                    if model.saved.count > 1 {
+                        Text(model.summary).font(.callout).foregroundStyle(.secondary)
+                    }
+                    Button { openSettings(.general) } label: {
+                        Image(systemName: "gearshape").font(.system(size: 15))
+                            .frame(width: 26, height: 26).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .keyboardShortcut(",", modifiers: .command)
+                    .accessibilityLabel(model.language("设置", "Settings"))
+                    .help(model.language("Tenon 设置（⌘,）", "Tenon Settings (⌘,)"))
+                }
+            }
+            if let prompt = model.panelPrompt {
+                Confirmation(model: model, prompt: prompt, selection: $model.panelPrompt)
+            } else {
+                contents
+            }
+        }
+        .padding(.horizontal, 15).padding(.top, 11).padding(.bottom, 14)
+        .frame(width: model.language == .english ? 350 : 320)
+        .environment(\.locale, model.language.locale)
+        .disabled(model.authenticating)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var contents: some View {
+        if !model.running {
+            Button(model.language("重新连接磁盘服务", "Reconnect to disk service")) { model.startMonitoring() }
+        }
+        if model.saved.isEmpty {
+            Text(model.language("还没有受保护的磁盘。", "No drives are protected yet.")).foregroundStyle(.secondary)
+            Button(model.language("添加磁盘…", "Add Drive…")) { openSettings(.drives) }
+        } else {
+            if model.saved.count > 2 {
+                ScrollView { cards.padding(.trailing, 4) }.frame(height: 236)
+            } else { cards }
+            Button { openSettings(.general) } label: {
+                HStack(spacing: 6) {
+                    Label(model.language("访达抹盘防护", "Finder erase protection"), systemImage: "finder")
+                    Spacer()
+                    Text(model.finderStatus)
+                        .foregroundStyle(model.finderNeedsAttention ? Color.orange : Color.secondary)
+                    Image(systemName: "chevron.right").font(.caption)
+                }.contentShape(Rectangle())
+            }
+            .font(.callout).foregroundStyle(.secondary).buttonStyle(.plain)
+            .help(model.language("打开通用设置", "Open General settings"))
+            Button { openSettings(.enhanced) } label: {
+                HStack(spacing: 6) {
+                    Label(model.language("增强保护", "Enhanced protection"), systemImage: "checkmark.shield")
+                    Spacer()
+                    if model.protection.enabled(.diskUtility) && !model.finderAuthorized {
+                        Text(model.language("磁盘工具待授权", "Access required")).foregroundStyle(.orange)
+                    } else {
+                        Text(model.protection.enabled(.enhanced) ? model.language("已开启", "On") : model.language("未开启", "Off"))
+                    }
+                    Image(systemName: "chevron.right").font(.caption)
+                }.contentShape(Rectangle())
+            }
+            .font(.callout).foregroundStyle(.secondary).buttonStyle(.plain)
+            .help(model.language("打开增强保护设置", "Open Protection settings"))
+        }
+        if model.notice != nil { Notice(model: model) }
+    }
+
+    private var cards: some View {
+        VStack(spacing: 9) {
+            ForEach(model.saved) { drive in
+                DriveCard(model: model, drive: drive) { openSettings(.drives) }
+            }
+        }
+    }
+}
+
+/// Both surfaces use the same state description for a given volume.
+struct DriveSummary: View {
+    @ObservedObject var model: Model
+    let drive: SavedDrive
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var disk: DiskRecord? { model.volume(drive.id) }
+    private var busy: Bool { model.releasing == drive.id }
+    private var conflict: Bool { model.ambiguous.contains(drive.id) }
+    private var protected: Bool {
+        disk != nil && model.enabled.contains(drive.id) && model.running && !busy && !conflict
+    }
+    private var status: String {
+        if !model.running { return model.language("未运行", "Inactive") }
+        if busy { return model.language("正在推出…", "Ejecting…") }
+        if conflict { return model.language("标识冲突", "ID conflict") }
+        if model.pauses[drive.id] != nil { return model.language("临时暂停", "Paused") }
+        if !drive.enabled { return model.language("已关闭", "Off") }
+        if disk == nil && model.unmounted.contains(drive.id) { return model.language("已卸载", "Unmounted") }
+        return disk == nil ? model.language("未连接", "Offline") : model.language("防误推出", "Eject protection on")
+    }
+    private var detail: String {
+        if conflict { return model.language("已禁用安全推出", "Eject unavailable") }
+        if let until = model.pauses[drive.id] {
+            let time = model.language.time(until)
+            return model.language("\(time) 自动恢复", "Resumes at \(time)")
+        }
+        guard let disk else { return drive.enabled ? model.language("接入后自动保护", "Protects on reconnect") : "" }
+        return disk.detailText(model.language)
+    }
+    private var accent: Color {
+        colorScheme == .dark
+            ? Color(red: 0.35, green: 0.95, blue: 0.74)
+            : Color(red: 0.00, green: 0.43, blue: 0.30)
+    }
+
+    var body: some View {
+        HStack(spacing: 11) {
+            Image(systemName: protected ? "externaldrive.badge.checkmark" : "externaldrive")
+                .font(.system(size: 23, weight: .light)).frame(width: 32)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(drive.name).font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1).truncationMode(.middle)
+                    .help(disk?.mount?.path ?? drive.name)
+                HStack(spacing: 7) {
+                    Text(status).foregroundStyle(protected ? accent : Color.secondary)
+                        .fixedSize(horizontal: true, vertical: false)
+                    if !detail.isEmpty { Text(detail).foregroundStyle(.secondary) }
+                }.font(.callout).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+extension DiskRecord {
+    func detailText(_ language: AppLanguage) -> String {
+        let sizeText = size > 0 ? size.formatted(.byteCount(style: .file).locale(language.locale)) : ""
+        return [sizeText, format].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+private struct DriveCard: View {
+    @ObservedObject var model: Model
+    let drive: SavedDrive
+    let manage: () -> Void
+    private var disk: DiskRecord? { model.volume(drive.id) }
+    private var conflict: Bool { model.ambiguous.contains(drive.id) }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            DriveSummary(model: model, drive: drive)
+            Divider()
+            HStack {
+                Button { model.reveal(drive.id) } label: {
+                    Label(model.language("在访达中打开", "Open in Finder"), systemImage: "folder")
+                }.disabled(disk == nil || model.releasing == drive.id || conflict)
+                Spacer()
+                if model.pauses[drive.id] != nil && !conflict {
+                    Button(model.language("立即恢复", "Resume")) { model.enable(drive) }
+                        .disabled(!model.running || model.releasing != nil)
+                } else if drive.enabled && disk != nil && !conflict {
+                    Button { model.panelPrompt = .eject(drive) } label: {
+                        Label(model.language("安全推出一次…", "Eject Once…"), systemImage: "eject")
+                    }.disabled(model.releasing != nil || !model.running)
+                } else {
+                    Button(model.language("管理磁盘…", "Manage Drives…"), action: manage)
+                }
+            }
+            .font(.callout).buttonStyle(.borderless)
+        }
+        .padding(13)
+        .background(.background.opacity(0.64), in: RoundedRectangle(cornerRadius: 13))
+        .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.primary.opacity(0.075)))
+    }
+}
+
+struct Notice: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        if let text = model.notice {
+            HStack(alignment: .top) {
+                Label(text, systemImage: model.isError ? "exclamationmark.triangle" : "info.circle")
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button { model.dismissNotice() } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless).accessibilityLabel(model.language("关闭提示", "Dismiss"))
+            }.font(.callout)
+        }
+    }
+}
+
+struct Confirmation: View {
+    @ObservedObject var model: Model
+    let prompt: Prompt
+    @Binding var selection: Prompt?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            Text(prompt.title(model.language)).font(.headline).fixedSize(horizontal: false, vertical: true)
+            Text(prompt.explanation(model.language)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                if case .pause(let d) = prompt {
+                    Button(model.language("持续关闭…", "Turn Off…")) { selection = .disable(d) }.buttonStyle(.borderless)
+                }
+                Spacer()
+                Button(model.language("取消", "Cancel")) { selection = nil }.keyboardShortcut(.cancelAction)
+                Button(prompt.action(model.language)) {
+                    selection = nil
+                    model.confirm(prompt)
+                }.buttonStyle(.borderedProminent)
+                 .disabled(model.releasing != nil)
+            }.padding(.top, 4)
+        }
+    }
+}

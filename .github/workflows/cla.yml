@@ -1,0 +1,34 @@
+name: Tenon CLA
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: tenon-cla-ledger
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  statuses: write
+
+jobs:
+  cla:
+    name: CLA (Relicensing & Commercial)
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event.issue.pull_request != null && github.event.issue.state == 'open')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout trusted base branch
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Check CLA signature
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/cla_dco.py cla
