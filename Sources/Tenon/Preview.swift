@@ -19,9 +19,12 @@ func renderPanelSamples() throws {
         Thread.sleep(forTimeInterval: 0.05)
     }
 
-    let volumes = monitor.snapshot().mounted
+    let snapshot = monitor.snapshot()
+    let storage = checkStorage(model, snapshot)
+    let internalOnly = storage.filter { !$0.disk.external }
+    let volumes = storage.map(\.disk).filter { snapshot.mounted.contains($0) }
     checkVerification(volumes)
-    model.preparePreview(volumes)
+    model.preparePreview(volumes, storage: storage)
     let panel = Panel(model: model) { _ in }
     try capture(panel, "panel-day")
     try capture(panel, "panel-night", dark: true)
@@ -40,21 +43,30 @@ func renderPanelSamples() throws {
         try capture(settings, "settings-\(name)-night", dark: true)
     }
     model.settingsPage = .general
-    model.preparePreview(volumes, authorized: false)
+    model.preparePreview(volumes, storage: storage, authorized: false)
     try capture(panel, "panel-permission")
     try capture(settings, "settings-permission")
     model.settingsPage = .enhanced
     try capture(settings, "settings-enhanced-permission")
-    model.preparePreview(volumes, extraDrives: 3)
+    model.preparePreview(volumes, storage: storage, extraDrives: 3)
     model.settingsPage = .drives
     try capture(panel, "panel-multiple")
     try capture(settings, "settings-multiple")
-    model.preparePreview([])
+    model.preparePreview(Array(volumes.prefix(1)), storage: storage)
+    precondition(model.otherVolumes.count + model.saved.count + internalOnly.count == storage.count)
+    try capture(panel, "panel-mixed")
+    model.preparePreview([], storage: storage)
+    precondition(model.protectedCount == 0 && model.otherVolumes.count + internalOnly.count == storage.count)
+    try capture(panel, "panel-unprotected")
+    model.preparePreview([], storage: internalOnly)
+    precondition(model.saved.isEmpty && model.candidates.isEmpty && model.enabled.isEmpty)
     try capture(panel, "panel-empty")
     try capture(settings, "settings-empty")
+    model.preparePreview([])
+    try capture(panel, "panel-no-volumes")
     model.setLanguage(.english)
     precondition(Model(preferences: preferences).language == .english)
-    model.preparePreview(volumes)
+    model.preparePreview(volumes, storage: storage)
     model.settingsPage = .general
     try capture(panel, "panel-en")
     try capture(panel, "panel-en-night", dark: true)
@@ -64,7 +76,7 @@ func renderPanelSamples() throws {
         try capture(settings, "settings-\(name)-en")
         try capture(settings, "settings-\(name)-en-night", dark: true)
     }
-    model.preparePreview(volumes, authorized: false)
+    model.preparePreview(volumes, storage: storage, authorized: false)
     model.settingsPage = .enhanced
     try capture(settings, "settings-permission-en")
     if let drive = model.saved.first {
@@ -79,6 +91,27 @@ func renderPanelSamples() throws {
     precondition(Model(preferences: preferences).languageChoice == .system)
     checkUpdateAvailability()
     try renderMarks()
+}
+
+@MainActor
+private func checkStorage(_ model: Model, _ snapshot: GuardSnapshot) -> [StorageVolume] {
+    precondition(NSImage(systemSymbolName: "internaldrive", accessibilityDescription: nil) != nil)
+    precondition(snapshot.mounted.allSatisfy(\.external))
+    model.updateStorageDisks(snapshot.storageVolumes)
+    model.startStorageUpdates()
+    for _ in 0..<50 {
+        if !model.storage.isEmpty { break }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.04))
+    }
+    let result = model.storage
+    model.updateStorageDisks([])
+    model.stopStorageUpdates()
+    precondition(model.storage.isEmpty)
+    if snapshot.storageVolumes.contains(where: { $0.mount?.path == "/" }) {
+        precondition(result.contains { $0.disk.mount?.path == "/" && $0.usage != nil })
+    }
+    print("PASS: storage refresh and detach, \(result.count) visible local volumes")
+    return result
 }
 
 @MainActor

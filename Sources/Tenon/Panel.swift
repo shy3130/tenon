@@ -5,6 +5,7 @@ import AnchorCore
 struct Panel: View {
     @ObservedObject var model: Model
     let openSettings: (SettingsPage) -> Void
+    private static let maxCardListHeight: CGFloat = 360
 
     // Load this build's artwork directly, even if macOS still caches an older install.
     static let icon: NSImage = {
@@ -52,13 +53,21 @@ struct Panel: View {
         if !model.running {
             Button(model.language("重新连接磁盘服务", "Reconnect to disk service")) { model.startMonitoring() }
         }
+        if !model.saved.isEmpty || !model.storage.isEmpty {
+            ViewThatFits(in: .vertical) {
+                cards.fixedSize(horizontal: false, vertical: true)
+                ScrollView { cards.padding(.trailing, 4) }.frame(height: Self.maxCardListHeight)
+            }
+            .frame(maxHeight: Self.maxCardListHeight)
+        }
         if model.saved.isEmpty {
-            Text(model.language("还没有受保护的磁盘。", "No drives are protected yet.")).foregroundStyle(.secondary)
-            Button(model.language("添加磁盘…", "Add Drive…")) { openSettings(.drives) }
+            HStack {
+                Text(model.language("尚未保护外接盘", "No drives protected")).foregroundStyle(.secondary)
+                Spacer()
+                Button(model.language("添加磁盘…", "Add Drive…")) { openSettings(.drives) }
+            }
+            .frame(minHeight: 36)
         } else {
-            if model.saved.count > 2 {
-                ScrollView { cards.padding(.trailing, 4) }.frame(height: 236)
-            } else { cards }
             Button { openSettings(.general) } label: {
                 HStack(spacing: 6) {
                     Label(model.language("访达抹盘防护", "Finder erase protection"), systemImage: "finder")
@@ -90,8 +99,14 @@ struct Panel: View {
 
     private var cards: some View {
         VStack(spacing: 9) {
+            ForEach(model.internalVolumes) { volume in
+                StorageCard(volume: volume, language: model.language)
+            }
             ForEach(model.saved) { drive in
                 DriveCard(model: model, drive: drive) { openSettings(.drives) }
+            }
+            ForEach(model.otherVolumes) { volume in
+                StorageCard(volume: volume, language: model.language)
             }
         }
     }
@@ -101,6 +116,7 @@ struct Panel: View {
 struct DriveSummary: View {
     @ObservedObject var model: Model
     let drive: SavedDrive
+    var storage: StorageVolume?
     @Environment(\.colorScheme) private var colorScheme
 
     private var disk: DiskRecord? { model.volume(drive.id) }
@@ -125,7 +141,7 @@ struct DriveSummary: View {
             return model.language("\(time) 自动恢复", "Resumes at \(time)")
         }
         guard let disk else { return drive.enabled ? model.language("接入后自动保护", "Protects on reconnect") : "" }
-        return disk.detailText(model.language)
+        return storage?.detailText(model.language) ?? disk.detailText(model.language)
     }
     private var accent: Color {
         colorScheme == .dark
@@ -134,16 +150,31 @@ struct DriveSummary: View {
     }
 
     var body: some View {
+        DiskHeader(symbol: protected ? "externaldrive.badge.checkmark" : "externaldrive",
+                   name: drive.name, mount: disk?.mount, status: status, detail: detail,
+                   statusColor: protected ? accent : .secondary)
+    }
+}
+
+private struct DiskHeader: View {
+    let symbol: String
+    let name: String
+    let mount: URL?
+    let status: String
+    let detail: String
+    var statusColor: Color = .secondary
+
+    var body: some View {
         HStack(spacing: 11) {
-            Image(systemName: protected ? "externaldrive.badge.checkmark" : "externaldrive")
+            Image(systemName: symbol)
                 .font(.system(size: 23, weight: .light)).frame(width: 32)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(drive.name).font(.system(size: 14, weight: .semibold))
+                Text(name).font(.system(size: 14, weight: .semibold))
                     .lineLimit(1).truncationMode(.middle)
-                    .help(disk?.mount?.path ?? drive.name)
+                    .help(mount?.path ?? name)
                 HStack(spacing: 7) {
-                    Text(status).foregroundStyle(protected ? accent : Color.secondary)
+                    Text(status).foregroundStyle(statusColor)
                         .fixedSize(horizontal: true, vertical: false)
                     if !detail.isEmpty { Text(detail).foregroundStyle(.secondary) }
                 }.font(.callout).lineLimit(1)
@@ -160,6 +191,78 @@ extension DiskRecord {
     }
 }
 
+private extension StorageVolume {
+    func detailText(_ language: AppLanguage) -> String {
+        guard usage != nil else { return disk.detailText(language) }
+        return sharesSpace ? language("APFS · 共享空间", "APFS · Shared") : disk.format
+    }
+}
+
+private extension View {
+    func diskCard() -> some View {
+        padding(13)
+            .background(.background.opacity(0.64), in: RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.primary.opacity(0.075)))
+    }
+}
+
+private struct StorageCard: View {
+    let volume: StorageVolume
+    let language: AppLanguage
+
+    var body: some View {
+        let disk = volume.disk
+        VStack(spacing: 8) {
+            DiskHeader(symbol: disk.external ? "externaldrive" : "internaldrive",
+                       name: disk.name, mount: disk.mount,
+                       status: disk.external ? language("未添加保护", "Not protected") : language("内置磁盘", "Internal"),
+                       detail: volume.detailText(language))
+            SpaceUsage(usage: volume.usage, language: language)
+        }
+        .diskCard()
+    }
+}
+
+private struct SpaceUsage: View {
+    let usage: VolumeUsage?
+    let language: AppLanguage
+
+    private func size(_ bytes: Int64) -> String {
+        bytes.formatted(.byteCount(style: .file, spellsOutZero: false).locale(language.locale))
+    }
+
+    var body: some View {
+        if let usage {
+            let used = size(usage.used), total = size(usage.total), free = size(usage.available)
+            let summary = language("已用 \(used) / \(total)", "\(used) used of \(total)")
+            let percent = usage.percentage(language)
+            VStack(spacing: 6) {
+                HStack {
+                    Text(summary)
+                    Spacer()
+                    Text(percent).fontWeight(.medium)
+                }
+                .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                GeometryReader { bounds in
+                    Capsule().fill(.primary.opacity(0.10))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(.tint).frame(width: bounds.size.width * usage.fraction)
+                        }
+                }
+                .frame(height: 5)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(summary)
+            .accessibilityValue(language("\(percent)，\(free) 可用", "\(percent), \(free) available"))
+            .help(language("\(free) 可用", "\(free) available"))
+        } else {
+            Text(language("暂时无法读取空间用量", "Storage usage unavailable"))
+                .font(.callout).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 private struct DriveCard: View {
     @ObservedObject var model: Model
     let drive: SavedDrive
@@ -168,9 +271,14 @@ private struct DriveCard: View {
     private var conflict: Bool { model.ambiguous.contains(drive.id) }
 
     var body: some View {
-        VStack(spacing: 10) {
-            DriveSummary(model: model, drive: drive)
-            Divider()
+        let storage = conflict ? nil : model.storage.first { $0.disk == disk }
+        VStack(spacing: 8) {
+            DriveSummary(model: model, drive: drive, storage: storage)
+            if let storage {
+                SpaceUsage(usage: storage.usage, language: model.language)
+            } else {
+                Divider()
+            }
             HStack {
                 Button { model.reveal(drive.id) } label: {
                     Label(model.language("在访达中打开", "Open in Finder"), systemImage: "folder")
@@ -189,9 +297,7 @@ private struct DriveCard: View {
             }
             .font(.callout).buttonStyle(.borderless)
         }
-        .padding(13)
-        .background(.background.opacity(0.64), in: RoundedRectangle(cornerRadius: 13))
-        .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.primary.opacity(0.075)))
+        .diskCard()
     }
 }
 

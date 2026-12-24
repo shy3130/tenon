@@ -14,6 +14,7 @@ public struct DiskRecord: Sendable, Equatable {
     public let format: String
     public let size: Int64
     var mediaName: String? = nil
+    var isInternal = false
 
     public var isWhole: Bool { bsd == whole }
 
@@ -168,6 +169,8 @@ struct Policy {
 
 public struct GuardSnapshot: Sendable {
     public let mounted: [DiskRecord]
+    /// For space reporting only. Internal disks never enter the protection list above.
+    public let storageVolumes: [DiskRecord]
     public let protected: Set<UUID>
     public let releasing: UUID?
     public let pausedUntil: [UUID: Date]

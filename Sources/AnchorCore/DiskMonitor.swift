@@ -29,7 +29,8 @@ private extension DiskRecord {
             mount: info[kDADiskDescriptionVolumePathKey as String] as? URL,
             format: (info[kDADiskDescriptionVolumeKindKey as String] as? String)?.uppercased() ?? "",
             size: (info[kDADiskDescriptionMediaSizeKey as String] as? NSNumber)?.int64Value ?? 0,
-            mediaName: info[kDADiskDescriptionMediaNameKey as String] as? String
+            mediaName: info[kDADiskDescriptionMediaNameKey as String] as? String,
+            isInternal: internalDevice == true && network != true && !image
         )
     }
 }
@@ -56,7 +57,8 @@ private final class MonitorState: @unchecked Sendable {
         }.sorted { $0.bsd < $1.bsd }
         let unmounted = policy.disks.values.filter { $0.external && $0.mount == nil }.compactMap(\.uuid)
         let ambiguous = volumes.compactMap(\.uuid).filter { policy.uniqueVolume($0) == nil }
-        return GuardSnapshot(mounted: volumes, protected: policy.protected, releasing: pendingID,
+        return GuardSnapshot(mounted: volumes, storageVolumes: policy.storageVolumes,
+                             protected: policy.protected, releasing: pendingID,
                              pausedUntil: policy.pausedUntil.filter { policy.isPaused($0.key) },
                              finderTargets: policy.finderTargets, unmounted: Set(unmounted),
                              ambiguousIDs: Set(ambiguous))

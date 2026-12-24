@@ -70,6 +70,9 @@ struct Activity: Identifiable {
 final class Model: ObservableObject {
     @Published private(set) var saved: [SavedDrive] = []
     @Published private(set) var available: [DiskRecord] = []
+    @Published private(set) var storage: [StorageVolume] = []
+    private var storageDisks: [DiskRecord] = []
+    private var storageTask: Task<Void, Never>?
     @Published private(set) var releasing: UUID?
     @Published private(set) var running = false
     @Published private(set) var login: SMAppService.Status = .notRegistered
@@ -159,8 +162,8 @@ final class Model: ObservableObject {
         if releasing != nil { return language("正在安全推出", "Ejecting safely") }
         if !ambiguous.isDisjoint(with: configured) { return language("宗卷标识冲突", "Volume ID conflict") }
         if protectedCount > 0 {
-            return language("正在保护 \(protectedCount) 块盘",
-                            protectedCount == 1 ? "1 drive protected" : "\(protectedCount) drives protected")
+            return language("正在保护 \(protectedCount) 个宗卷",
+                            protectedCount == 1 ? "1 volume protected" : "\(protectedCount) volumes protected")
         }
         if !unmounted.isDisjoint(with: enabled) { return language("磁盘已卸载", "Drive unmounted") }
         if !enabled.isEmpty { return language("等待磁盘连接", "Waiting for a drive") }
@@ -168,6 +171,39 @@ final class Model: ObservableObject {
     }
 
     func volume(_ id: UUID) -> DiskRecord? { available.first { $0.uuid == id } }
+
+    var internalVolumes: [StorageVolume] { storage.filter { !$0.disk.external } }
+
+    var otherVolumes: [StorageVolume] {
+        storage.filter { volume in
+            volume.disk.external && !saved.contains { $0.id == volume.disk.uuid }
+        }
+    }
+
+    func updateStorageDisks(_ disks: [DiskRecord]) {
+        guard storageDisks != disks else { return }
+        storageDisks = disks
+        storage.removeAll { !disks.contains($0.disk) }
+        if storageTask != nil { startStorageUpdates() }
+    }
+
+    func startStorageUpdates() {
+        storageTask?.cancel()
+        let disks = storageDisks
+        storageTask = Task { [weak self] in
+            while !Task.isCancelled {
+                let current = await StorageVolume.read(disks)
+                guard !Task.isCancelled, self != nil else { return }
+                if self?.storage != current { self?.storage = current }
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+    }
+
+    func stopStorageUpdates() {
+        storageTask?.cancel()
+        storageTask = nil
+    }
 
     var finderNeedsAttention: Bool {
         finderEnabled && running && (!finderAuthorized || !ambiguous.isDisjoint(with: enabled)
@@ -208,10 +244,12 @@ final class Model: ObservableObject {
 
     #if DEBUG
     // A non-interactive layout test using read-only volume metadata and in-memory settings.
-    func preparePreview(_ volumes: [DiskRecord], authorized: Bool = true, extraDrives: Int = 0) {
+    func preparePreview(_ volumes: [DiskRecord], storage: [StorageVolume] = [],
+                        authorized: Bool = true, extraDrives: Int = 0) {
         panelPrompt = nil
         activity = []
-        available = volumes.filter { !$0.isImage }
+        self.storage = storage
+        available = volumes.filter { $0.external && !$0.isImage }
         running = true
         login = .enabled
         finderEnabled = true
@@ -347,6 +385,7 @@ final class Model: ObservableObject {
     private func receive(_ event: Event) {
         switch event {
         case .devices(let state):
+            updateStorageDisks(state.storageVolumes)
             let newVolumes = state.mounted.filter { !$0.isImage }
             let previous = available
             let ended = Set(pauses.keys).subtracting(state.pausedUntil.keys)

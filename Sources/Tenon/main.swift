@@ -157,7 +157,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
     }
 
+    func popoverWillShow(_ notification: Notification) {
+        model.startStorageUpdates()
+    }
+
     func popoverDidClose(_ notification: Notification) {
+        model.stopStorageUpdates()
         model.panelPrompt = nil
     }
 }

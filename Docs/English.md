@@ -6,6 +6,10 @@
 
 Click the drive icon to see protection status, open a drive in Finder, or eject it once. Right-click or Control-click for **Settings…**, **Manage Drives…**, **History…**, **About Tenon**, **Check for Updates…**, and **Quit Tenon…**. Closing Settings leaves Tenon running.
 
+The panel shows used space, capacity, and percent used for visible local volumes. Hover over a usage bar to see available space. Internal drives and external drives you haven’t added have information-only cards. Space readings refresh every 30 seconds while the panel is open. Hidden volumes, disk images, and network drives are excluded from space readings.
+
+Tenon subtracts available space from the total capacity reported by macOS. [APFS volumes](https://support.apple.com/guide/disk-utility/add-delete-or-erase-apfs-volumes-dskua9e6a110/mac) marked **Shared** draw space from the same container. Adding their capacities or usage figures can double count space.
+
 - **A checkmark** means at least one connected volume has eject protection. Check the individual card for the drive you care about. A rejected eject request makes the icon show an exclamation mark for five seconds.
 - **Add a volume** under **Settings → Drives → Other drives**. Click **Protect**. Tenon tracks the volume’s unique identifier (UUID) across renames, port changes, and reconnections. Reformatting can change it, so check whether you need to add the volume again.
 - **Eject Once…** requests ejection of the entire physical drive. Save your work on every volume first. Pause other protected volumes on that drive, then use **Eject Once…** on the remaining one. Wait for macOS to finish before unplugging.
