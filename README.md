@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/platform-macOS%2014%2B-27272a?style=flat&labelColor=18181b" alt="支持 macOS 14+">
   <img src="https://img.shields.io/badge/Swift%206-zero%20dependencies-ea580c?style=flat&labelColor=18181b" alt="Swift 6 零第三方依赖">
   <a href="#保护范围"><img src="https://img.shields.io/badge/Protection-Eject%20%C2%B7%20Erase%20%C2%B7%20Terminal-0969da?style=flat&labelColor=18181b" alt="防误推出、防误抹盘、终端防误操作"></a>
-  <img src="https://img.shields.io/badge/version-1.6.1-52525b?style=flat&labelColor=18181b" alt="版本 1.6.1">
+  <img src="https://img.shields.io/badge/version-1.7.0%20Beta%202-52525b?style=flat&labelColor=18181b" alt="版本 1.7.0 Beta 2">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0%20%2F%20Commercial-2da44e?style=flat&labelColor=18181b" alt="GPL-3.0 与商业双授权"></a>
 </p>
 
