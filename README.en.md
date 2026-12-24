@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/platform-macOS%2014%2B-27272a?style=flat&labelColor=18181b" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Swift%206-zero%20dependencies-ea580c?style=flat&labelColor=18181b" alt="Swift 6 with zero dependencies">
   <a href="#what-tenon-covers"><img src="https://img.shields.io/badge/Protection-Eject%20%C2%B7%20Erase%20%C2%B7%20Terminal-0969da?style=flat&labelColor=18181b" alt="Eject, Erase, and Terminal Protection"></a>
-  <img src="https://img.shields.io/badge/version-1.6.1-52525b?style=flat&labelColor=18181b" alt="Version 1.6.1">
+  <img src="https://img.shields.io/badge/version-1.7.0%20Beta%201-52525b?style=flat&labelColor=18181b" alt="Version 1.7.0 Beta 1">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0%20%2F%20Commercial-2da44e?style=flat&labelColor=18181b" alt="GPL-3.0 and Commercial licensing"></a>
 </p>
 
