@@ -40,11 +40,11 @@ Apple 的[访达扩展接口](https://developer.apple.com/library/archive/docume
 
 接入时检查默认 `~/.zshrc`，保留原文件并创建只有当前用户可读写的备份。遇到符号链接或已有不完整配置时停止自动接入。已有同名别名、函数或自定义启动文件的环境可能不受保护。脚本只在交互式 zsh 中加载。不会接管系统程序、sudo、绝对路径、显式 command 调用或非交互脚本。输入通过管道交给本机检查程序，确认码从前台控制终端读取。空输入、错误输入或没有可用终端时拒绝执行。检查程序只返回决定，原命令由 zsh 以原参数调用。目标栏优先使用设备号、宗卷 UUID 或装载点名称，无法可靠提取时显示「未知目标」。设备号可能在重连后变化。
 
-## 更新后显示「去授权…」
+## 更新后系统已允许但权限未生效
 
-本地构建使用临时签名。重新编译会改变可执行文件的签名，macOS 可能继续显示上一个构建的授权。先确认运行的是实际安装的 Tenon.app，并在系统隐私设置中重新添加这一个应用。请以 Tenon 面板显示的授权状态为准。
+默认构建使用[临时签名](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements)。更新后，系统开关可能仍对应旧版。Tenon 启动、回到前台或打开面板时会检查当前进程的权限。访达和磁盘工具共用检查结果，权限生效后两处提示都会消失。
 
-开发测试中若确认旧签名仍被沿用，可参考 [Apple 的单应用重置说明](https://developer.apple.com/documentation/xcode/resetting-access-to-protected-resources-in-macos)，只重置 Tenon 的 Accessibility 授权。重置会撤销旧决定，仍须本人在系统设置中重新授权。无需重置所有应用。公开分发前，建议采用稳定的开发者签名，并在升级前后实测授权延续情况。
+确认正在运行刚安装的 Tenon 后，如果权限仍未生效，可选「权限选项 → 重置旧授权…」。只有你明确确认且权限仍未生效时，Tenon 才会调用 `tccutil reset Accessibility local.shy.DiskAnchor` [重置单个应用的授权](https://developer.apple.com/documentation/xcode/resetting-access-to-protected-resources-in-macos)。之后需要在系统设置中重新允许 Tenon。若重置失败，可在同一系统页面移除 Tenon，再添加实际运行的 Tenon.app。
 
 ## 安全验证
 

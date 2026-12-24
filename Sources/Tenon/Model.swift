@@ -47,7 +47,7 @@ enum Prompt {
 }
 
 /// In-memory notices and recent activity should change language with the UI.
-struct LocalText {
+struct LocalText: Equatable {
     let zh: String
     let en: String
 
@@ -94,14 +94,18 @@ final class Model: ObservableObject {
     @Published private(set) var profileStatus = TerminalProfile.Status.available
     @Published var confirmIntegration = false
     @Published var confirmClear = false
+    @Published var confirmAccessReset = false
+    @Published private(set) var resettingAccess = false
     private let journal = EventStore()
     private let preferences: UserDefaults
+    private let dialogAccess: DialogAccess
     #if DEBUG
     var testVerifier: ((String, @escaping @MainActor (Bool) -> Void) -> Void)?
     #endif
 
-    init(preferences: UserDefaults = .standard) {
+    init(preferences: UserDefaults = .standard, dialogAccess: DialogAccess = .system) {
         self.preferences = preferences
+        self.dialogAccess = dialogAccess
         let choice = LanguageChoice(defaults: preferences)
         languageChoice = choice
         language = choice.resolve()
@@ -128,7 +132,7 @@ final class Model: ObservableObject {
     private var live = false
     private var lastProfileCheck = Date.distantPast
     @Published private(set) var finderEnabled = false
-    @Published private(set) var finderAuthorized = false
+    @Published private(set) var dialogAuthorized = false
     @Published private(set) var pauses: [UUID: Date] = [:]
     @Published private(set) var unmounted: Set<UUID> = []
     @Published private(set) var ambiguous: Set<UUID> = []
@@ -206,14 +210,14 @@ final class Model: ObservableObject {
     }
 
     var finderNeedsAttention: Bool {
-        finderEnabled && running && (!finderAuthorized || !ambiguous.isDisjoint(with: enabled)
+        finderEnabled && running && (!dialogAuthorized || !ambiguous.isDisjoint(with: enabled)
             || finderTargets.values.filter(enabled.contains).count < protectedCount)
     }
 
     var finderStatus: String {
         if !finderEnabled { return language("未开启", "Off") }
         if !running { return language("服务未启动", "Unavailable") }
-        if !finderAuthorized { return language("待授权", "Needs access") }
+        if !dialogAuthorized { return language("权限未生效", "Access unavailable") }
         if finderNeedsAttention { return language("盘名冲突", "Duplicate name") }
         if protectedCount == 0 { return language("待命", "Standby") }
         return language("已开启", "On")
@@ -231,15 +235,67 @@ final class Model: ObservableObject {
     private func applyFinderGuard(_ value: Bool) {
         finderEnabled = value
         preferences.set(value, forKey: "finderEraseGuard")
-        finder.configure(enabled: value, monitor: monitor)
-        if value { finder.refresh() }
-        else if !protection.enabled(.diskUtility) { finderAuthorized = false }
+        finder.configure(enabled: live && value, monitor: monitor)
+        refreshDialogAccess()
         report()
     }
 
-    func requestFinderAccess() {
-        if finderEnabled { finder.requestAccess() }
-        else if protection.enabled(.diskUtility) { utility.requestAccess() }
+    private static let accessLost = LocalText("弹窗防护权限已失效，请检查系统设置。", "Dialog protection lost access. Check System Settings.")
+    private static let resetFailed = LocalText("未能重置权限。请在系统设置中移除 Tenon 后重新添加。", "Could not reset access. Remove Tenon in System Settings and add it again.")
+
+    private var usesDialogAccess: Bool {
+        running && (finderEnabled || protection.enabled(.diskUtility))
+    }
+
+    var needsDialogAccess: Bool { usesDialogAccess && !dialogAuthorized }
+
+    private func clearAccessNotice() {
+        guard lastNotice == Self.accessLost || lastNotice == Self.resetFailed else { return }
+        lastNotice = nil
+        isError = false
+        flash?.cancel()
+        alertActive = false
+        updateIcon?()
+    }
+
+    /// Never infer a grant from a button click, a previous build, or a successful reset.
+    @discardableResult
+    func refreshDialogAccess() -> Bool {
+        guard usesDialogAccess else {
+            if dialogAuthorized { dialogAuthorized = false }
+            clearAccessNotice()
+            return false
+        }
+        let trusted = dialogAccess.isTrusted()
+        guard dialogAuthorized != trusted else { return trusted }
+        dialogAuthorized = trusted
+        if trusted {
+            confirmAccessReset = false
+            clearAccessNotice()
+            record(LocalText("弹窗防护已获授权", "Dialog protection has access."))
+        } else {
+            record(LocalText("弹窗防护授权已失效", "Dialog protection lost access."), warning: true)
+            warn(Self.accessLost)
+        }
+        report()
+        return trusted
+    }
+
+    func requestDialogAccess() {
+        guard usesDialogAccess, !resettingAccess, !refreshDialogAccess() else { return }
+        dialogAccess.request()
+        refreshDialogAccess()
+    }
+
+    func resetDialogAccess() async {
+        guard usesDialogAccess, !resettingAccess, !refreshDialogAccess() else { return }
+        resettingAccess = true
+        let success = await dialogAccess.reset()
+        resettingAccess = false
+        guard usesDialogAccess, !refreshDialogAccess() else { return }
+        guard success else { message(Self.resetFailed, error: true); return }
+        clearAccessNotice()
+        requestDialogAccess()
     }
 
     #if DEBUG
@@ -253,7 +309,7 @@ final class Model: ObservableObject {
         running = true
         login = .enabled
         finderEnabled = true
-        finderAuthorized = authorized
+        dialogAuthorized = authorized
         profileStatus = .linked
         history = [GuardEvent(.utility, .partition, language("示例备份盘", "Backup drive"), .cancelRequested),
                    GuardEvent(.terminal, .erase, "disk9", .cancelled),
@@ -302,14 +358,8 @@ final class Model: ObservableObject {
             finderEnabled = true
             preferences.set(true, forKey: "finderEraseGuard")
         }
-        finder.permissionChanged = { [weak self] trusted in
-            guard let self, self.finderAuthorized != trusted else { return }
-            self.finderAuthorized = trusted
-            self.record(trusted ? LocalText("弹窗防护已获授权", "Dialog protection has access.") : LocalText("弹窗防护授权已失效", "Dialog protection lost access."), warning: !trusted)
-            if !trusted { self.warn(LocalText("弹窗防护授权已失效，请重新授权。", "Grant access again to restore dialog protection.")) }
-            self.report()
-        }
-        utility.permissionChanged = finder.permissionChanged
+        finder.checkAccess = { [weak self] in self?.refreshDialogAccess() ?? false }
+        utility.checkAccess = finder.checkAccess
         utility.action = { [weak self] id, requested, operation, target in
             guard let self else { return }
             if id == self.utility.testImage, self.monitor?.snapshot().volume(id)?.isImage == true {
@@ -374,6 +424,7 @@ final class Model: ObservableObject {
             DispatchQueue.main.async { self?.receive(event) }
         }
         running = monitor != nil
+        if live { refreshDialogAccess() }
         finder.configure(enabled: live && finderEnabled, monitor: monitor)
         utility.configure(enabled: live && protection.enabled(.diskUtility), monitor: monitor)
         if !running {
@@ -585,7 +636,7 @@ final class Model: ObservableObject {
                 && monitor.wouldBlock(bsd: disk.whole, kind: .eject) != nil
         }.count
         let text = "monitor=\(running) configured=\(enabled.count) active=\(protectedCount) verified=\(verified) loginEnabled=\(login == .enabled) loginStatus=\(login.rawValue)"
-        let diagnostic = text + " finderGuard=\(finderEnabled) accessibility=\(finderAuthorized) eligible=\(finderTargets.count)"
+        let diagnostic = text + " finderGuard=\(finderEnabled) accessibility=\(dialogAuthorized) eligible=\(finderTargets.count)"
             + " utility=\(protection.enabled(.diskUtility)) terminal=\(protection.enabled(.terminal))"
             + " authentication=\(protection.enabled(.authentication)) history=\(protection.enabled(.history))"
         if previousReport != diagnostic {
@@ -600,7 +651,7 @@ extension Model {
     var utilityStatus: String {
         guard protection.enabled(.diskUtility) else { return language("未开启", "Off") }
         if !running { return language("服务未启动", "Unavailable") }
-        if !finderAuthorized { return language("待授权", "Needs access") }
+        if !dialogAuthorized { return language("权限未生效", "Access unavailable") }
         if !ambiguous.isDisjoint(with: enabled) { return language("标识冲突", "ID conflict") }
         if saved.contains(where: { enabled.contains($0.id) && hasNamesake($0) }) { return language("盘名冲突", "Duplicate name") }
         return protectedCount > 0 ? language("已开启", "On") : language("待命", "Standby")
@@ -667,6 +718,7 @@ extension Model {
             if feature == .diskUtility || feature == .enhanced {
                 self.utility.configure(enabled: self.live && self.protection.enabled(.diskUtility),
                                        monitor: self.monitor)
+                self.refreshDialogAccess()
             }
             self.report()
         }
@@ -684,6 +736,7 @@ extension Model {
 
     func refreshPage() {
         guard live else { return }
+        if settingsPage == .general || settingsPage == .enhanced { refreshDialogAccess() }
         if settingsPage == .history {
             do {
                 let items = try journal.events()

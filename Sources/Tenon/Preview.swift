@@ -139,7 +139,7 @@ private func checkVerification(_ volumes: [DiskRecord]) {
     model.preparePreview(volumes, authorized: false, extraDrives: 3)
     let drive = model.saved.first!
     let initial = model.saved
-    precondition(model.utilityStatus == "待授权" && model.finderStatus == "待授权")
+    precondition(model.utilityStatus == "权限未生效" && model.finderStatus == "权限未生效")
     var request: (@MainActor (Bool) -> Void)?
     model.testVerifier = { _, finish in
         precondition(request == nil)

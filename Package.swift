@@ -11,5 +11,6 @@ let package = Package(
         .executableTarget(name: "TenonCheck", dependencies: ["AnchorCore"]),
         .executableTarget(name: "AnchorProbe", dependencies: ["AnchorCore"]),
         .testTarget(name: "AnchorCoreTests", dependencies: ["AnchorCore"]),
+        .testTarget(name: "TenonTests", dependencies: ["Tenon"]),
     ]
 )

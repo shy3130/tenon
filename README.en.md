@@ -74,7 +74,7 @@ One physical drive can hold several volumes that appear separately in Finder. **
 | Authentication | By default, pausing protection, turning it off, or quitting normally requires Touch ID or another method offered by macOS. |
 | History | Tenon keeps up to 100 safety events locally, including the time, source, target, and outcome. It omits full command lines. |
 
-Enhanced Protection is on by default in **Settings → Protection**. For Finder or Disk Utility safeguards, click **Grant Access…** when you see **Needs access** and follow the [permission guide](Docs/English.md#finder-and-disk-utility) to let Tenon control other apps. You can skip this step if you only need eject protection.
+Enhanced Protection is on by default in **Settings → Protection**. Finder and Disk Utility share one permission. If you see **Access unavailable**, follow the [permission guide](Docs/English.md#finder-and-disk-utility) to let Tenon control other apps. Both prompts disappear once macOS grants access. You can skip this step if you only need eject protection.
 
 Terminal checks require a separate setup step. Tenon backs up `~/.zshrc` before adding its configuration. **Configured terminals keep checking commands even when you pause protection for a volume or quit Tenon.** Commands run through `sudo`, absolute paths, or scripts can bypass these checks.
 

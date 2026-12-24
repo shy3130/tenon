@@ -31,6 +31,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     @objc private func languageDidChange() { model.refreshLanguage() }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        model.refreshDialogAccess()
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if let settingsWindow, settingsWindow.isVisible || settingsWindow.isMiniaturized {
             showSettings(model.settingsPage)
@@ -158,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func popoverWillShow(_ notification: Notification) {
+        model.refreshDialogAccess()
         model.startStorageUpdates()
     }
 

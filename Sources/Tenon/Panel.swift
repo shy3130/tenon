@@ -83,8 +83,8 @@ struct Panel: View {
                 HStack(spacing: 6) {
                     Label(model.language("增强保护", "Enhanced protection"), systemImage: "checkmark.shield")
                     Spacer()
-                    if model.protection.enabled(.diskUtility) && !model.finderAuthorized {
-                        Text(model.language("磁盘工具待授权", "Access required")).foregroundStyle(.orange)
+                    if model.protection.enabled(.diskUtility) && model.needsDialogAccess {
+                        Text(model.language("磁盘工具权限未生效", "Access unavailable")).foregroundStyle(.orange)
                     } else {
                         Text(model.protection.enabled(.enhanced) ? model.language("已开启", "On") : model.language("未开启", "Off"))
                     }

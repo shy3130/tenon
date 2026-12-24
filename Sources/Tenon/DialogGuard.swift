@@ -3,6 +3,35 @@ import AnchorCore
 import AppKit
 import ApplicationServices
 
+/// Finder and Disk Utility use the same macOS permission for this running process.
+@MainActor
+struct DialogAccess {
+    let isTrusted: @MainActor () -> Bool
+    let request: @MainActor () -> Void
+    let reset: @MainActor () async -> Bool
+
+    static let system = DialogAccess(isTrusted: { AXIsProcessTrusted() }, request: {
+        // The system prompt is asynchronous. Only a subsequent trust check can grant access.
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+    }, reset: {
+        // Only an explicit confirmation in Settings can reach this recovery path.
+        guard Bundle.main.bundleIdentifier == Protection.domain, !AXIsProcessTrusted() else { return false }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        task.arguments = ["reset", "Accessibility", Protection.domain]
+        task.standardInput = FileHandle.nullDevice
+        task.standardOutput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        return await withCheckedContinuation { reply in
+            task.terminationHandler = { process in
+                reply.resume(returning: process.terminationReason == .exit && process.terminationStatus == 0)
+            }
+            do { try task.run() }
+            catch { reply.resume(returning: false) }
+        }
+    })
+}
+
 /// Each instance watches only one system application. The Disk Arbitration queue never waits for AX.
 @MainActor
 final class DialogGuard {
@@ -24,7 +53,7 @@ final class DialogGuard {
     private var observer: AXObserver?
     private var pid: pid_t?
     private var lastAction = Date.distantPast
-    var permissionChanged: ((Bool) -> Void)?
+    var checkAccess: (() -> Bool)?
     var action: ((UUID, Bool, OperationKind, String) -> Void)?
     var testImage: UUID?
 
@@ -45,19 +74,9 @@ final class DialogGuard {
         }
     }
 
-    /// Called only from the user's permission button. Never trigger a prompt at launch.
-    func requestAccess() {
-        // The SDK imports kAXTrustedCheckOptionPrompt as mutable global storage.
-        let options = ["AXTrustedCheckOptionPrompt": true]
-        _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
-        refresh()
-    }
-
-    func refresh() {
+    private func refresh() {
         guard let monitor else { return }
-        let trusted = AXIsProcessTrusted()
-        permissionChanged?(trusted)
-        guard trusted, let app = NSRunningApplication.runningApplications(withBundleIdentifier: source.identifier)
+        guard checkAccess?() == true, let app = NSRunningApplication.runningApplications(withBundleIdentifier: source.identifier)
                 .first(where: { $0.bundleURL?.path == source.path }),
               app.processIdentifier > 0,
               !(source == .finder ? monitor.finderTargets(includingTestImage: testImage)

@@ -26,9 +26,11 @@ Enable **Launch at login** under **General**. You can check the login item in ma
 
 ## Finder and Disk Utility
 
-1. Enable **Finder erase protection** under **General**, or **Disk Utility protection** under **Protection**. Choose **Grant Access…**. This permission allows control of other apps.
-2. In **System Settings → Privacy & Security**, use **Device Control & Data Access** on macOS 27 or **Accessibility** on earlier systems. Select the installed copy of Tenon. Rebuilding with an ad hoc signature can require a new grant.
-3. Return to Tenon and check its status. Duplicate drive names or an unclear target can prevent a dialog from being recognized. **If an erase dialog remains open, click Cancel immediately.**
+1. Enable **Finder erase protection** under **General** or **Disk Utility protection** under **Protection**. If you see **Access unavailable**, choose **Access Options → Request Access…**. This permission lets Tenon control other apps.
+2. In **System Settings → Privacy & Security**, use **Device Control & Data Access** on macOS 27 or **Accessibility** on earlier systems. Allow the installed copy of Tenon.
+3. Return to Tenon. The permission controls on both pages disappear once macOS grants access. **On** means Tenon recognizes a protected target. **Standby** means there are no current targets. **If an erase dialog remains open, click Cancel immediately.**
+
+If the switch is on but access is still unavailable after an update, check that you are running the newly installed copy. An ad hoc build may still have an old permission record. Choose **Access Options → Reset Access…**, confirm, then allow Tenon again in System Settings. This clears only Tenon’s Accessibility permission for your account.
 
 Tenon checks recognized Simplified Chinese and English dialogs in Finder and Disk Utility. It only tries to click Cancel after checking the target. For a restore, the destination determines whether Tenon intervenes. A cancellation request in History cannot prove the dialog closed. Eject protection works independently of this permission.
 
@@ -52,6 +54,12 @@ Follow [Build and test](../README.en.md#build-and-test) for the release build an
 - `Sources/AnchorCore` contains disk policy and dialog matching. `Sources/Tenon` hosts the menu bar, settings, permissions, and authentication. `Sources/TenonCheck` and `Resources/tenon.zsh` provide Terminal checks. The release app excludes `Sources/AnchorProbe`.
 
 ## Publisher settings
+
+Keep the bundle identifier and signing identity consistent across releases. Set `TENON_SIGN_IDENTITY` to a Developer ID Application identity with its private key in your keychain. The script signs both the helper and the app. It defaults to ad hoc signing when the variable is unset and fails if a specified identity is unavailable. Apple notarization is a separate step.
+
+```sh
+TENON_SIGN_IDENTITY="Developer ID Application: Example (TEAMID)" Scripts/build.sh release
+```
 
 Host the release page and version manifest on the same HTTPS origin. Replace the example address below with your own endpoint. The build script embeds it before signing.
 

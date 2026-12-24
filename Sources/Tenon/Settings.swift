@@ -101,6 +101,15 @@ struct SettingsView: View {
         } message: {
             Text(model.language("将移除本机已保存的危险操作记录，此操作无法撤销。", "This permanently deletes the safety log on this Mac."))
         }
+        .alert(model.language("重置 Tenon 的辅助功能授权？", "Reset accessibility access for Tenon?"),
+               isPresented: $model.confirmAccessReset) {
+            Button(model.language("取消", "Cancel"), role: .cancel) {}
+            Button(model.language("重置并重新请求", "Reset and Request Access"), role: .destructive) {
+                Task { await model.resetDialogAccess() }
+            }
+        } message: {
+            Text(model.language("仅清除当前用户对 Tenon 的这项授权记录。请在系统设置中重新允许 Tenon，访达和磁盘工具的弹窗防护才会恢复。基础防误推出不受影响。", "This clears only Tenon’s accessibility decision for your account. Allow Tenon again in System Settings to restore Finder and Disk Utility dialog protection. Eject protection stays on."))
+        }
         .sheet(isPresented: Binding(get: { model.settingsPrompt != nil },
                                     set: { if !$0 { model.settingsPrompt = nil } })) {
             if let prompt = model.settingsPrompt {
@@ -137,12 +146,8 @@ struct SettingsView: View {
                                                set: model.setFinderGuard))
                     .toggleStyle(.switch).labelsHidden()
             }
-            if model.finderEnabled && model.running && !model.finderAuthorized {
-                HStack(spacing: 12) {
-                    Text(permissionHint).font(.callout).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button(model.language("去授权…", "Grant Access…")) { model.requestFinderAccess() }
-                }
+            if model.finderEnabled && model.needsDialogAccess {
+                dialogAccessRow
             } else if model.finderNeedsAttention {
                 Text(model.language("有同名磁盘或重复的宗卷标识。无法确认目标时，Tenon 会跳过该窗口。", "Drives share a name or volume ID. Tenon skips dialogs with an ambiguous target."))
                     .font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -159,11 +164,27 @@ struct SettingsView: View {
         }
     }
 
-    private var permissionHint: String {
+    private var permissionPane: String {
         if #available(macOS 27, *) {
-            return model.language("请在「设备控制和数据访问」中允许 Tenon。此权限可控制其他应用。", "Allow Tenon in Device Control & Data Access. This lets it control other apps.")
+            return model.language("设备控制和数据访问", "Device Control & Data Access")
         }
-        return model.language("请在「辅助功能」中允许 Tenon。此权限可控制其他应用。", "Allow Tenon in Accessibility. This lets it control other apps.")
+        return model.language("辅助功能", "Accessibility")
+    }
+
+    private var dialogAccessRow: some View {
+        HStack(spacing: 12) {
+            Text(model.language("在「\(permissionPane)」中允许 Tenon 控制其他应用。若已允许仍未生效，可重置旧授权。",
+                                "Allow Tenon to control other apps in \(permissionPane). If access is already on, try resetting it."))
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Menu(model.resettingAccess ? model.language("正在重置…", "Resetting…") : model.language("权限选项", "Access Options")) {
+                Button(model.language("请求系统授权…", "Request Access…")) { model.requestDialogAccess() }
+                Button(model.language("重置旧授权…", "Reset Access…")) {
+                    if !model.refreshDialogAccess() { model.confirmAccessReset = true }
+                }
+            }
+            .fixedSize().disabled(model.resettingAccess)
+        }
     }
 
     @ViewBuilder private var drives: some View {
@@ -253,12 +274,8 @@ struct SettingsView: View {
         Section {
             feature(.diskUtility, symbol: "externaldrive", hint: model.language("尝试取消抹掉、分区、删除宗卷和恢复。", "Tries to cancel erase, partition, delete and restore dialogs."),
                     status: model.utilityStatus)
-            if model.protection.enabled(.diskUtility) && !model.finderAuthorized && model.running {
-                HStack {
-                    Text(permissionHint).font(.callout).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button(model.language("去授权…", "Grant Access…")) { model.requestFinderAccess() }
-                }
+            if model.protection.enabled(.diskUtility) && model.needsDialogAccess {
+                dialogAccessRow
             }
             feature(.terminal, symbol: "terminal", hint: model.language("检查交互式 zsh 中所有磁盘的常用危险命令。", "Confirms risky commands for all drives in interactive zsh."),
                     status: model.profileStatus == .linked ? model.language("已配置", "Configured") : model.language("未接入", "Not set up"))
